@@ -1,0 +1,24 @@
+# Python environment
+.venv/
+__pycache__/
+*.pyc
+
+# Datasets
+data/
+
+# Model weights
+checkpoints/
+*.pth
+*.pt
+*.onnx
+
+# Training outputs
+logs/
+runs/
+outputs/
+
+# Environment secrets
+.env
+
+# Jupyter
+.ipynb_checkpoints/
