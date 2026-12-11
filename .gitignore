@@ -1,24 +1,60 @@
-# Python environment
+
+# Python virtual environment
 .venv/
+venv/
+env/
+
+# Python bytecode and cache
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
 
 # Datasets
 data/
 
-# Model weights
+# Model weights and checkpoints
 checkpoints/
 *.pth
 *.pt
 *.onnx
+*.safetensors
+*.ckpt
 
-# Training outputs
+# Training, analytics and profiling outputs
 logs/
 runs/
 outputs/
 
 # Environment secrets
 .env
+.env.*
+!.env.example
 
-# Jupyter
+# Jupyter Notebook cache
 .ipynb_checkpoints/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Code analysis cache
+.mypy_cache/
+.ruff_cache/
+
+# Python build artifacts
+build/
+dist/
+*.egg-info/
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
