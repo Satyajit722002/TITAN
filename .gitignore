@@ -58,3 +58,16 @@ dist/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local IDE configuration
+.vscode/
+
+# Development backups
+backups/
+
+# Temporary verification reports
+phase_11_pilot_verification.txt
+training_integration_source.txt
+
+# Temporary visualization
+convnext_tiny_visualizer.html

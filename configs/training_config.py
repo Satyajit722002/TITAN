@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass, asdict, fields
 from pathlib import Path
 import json
@@ -47,6 +46,9 @@ class TrainingConfig:
     weight_decay: float = 0.05
     beta1: float = 0.9
     beta2: float = 0.999
+
+    optimizer_implementation: str = "standard"
+    memory_layout: str = "contiguous"
 
     # Scheduler
     scheduler: str = "cosine"
@@ -189,6 +191,13 @@ class TrainingConfig:
         if self.optimizer != "adamw":
             raise ValueError("Unsupported optimizer.")
 
+        if self.optimizer_implementation not in ("standard", "fused"):
+            raise ValueError("Unsupported AdamW implementation.")
+        if self.optimizer_implementation == "fused" and (self.device != "cuda:0" or self.precision != "fp32"):
+            raise ValueError("TITAN fused profile requires CUDA FP32.")
+        if self.memory_layout not in ("contiguous", "channels_last"):
+            raise ValueError("Unsupported memory layout.")
+
         if self.scheduler != "cosine":
             raise ValueError("Unsupported scheduler.")
 
@@ -251,18 +260,38 @@ MODEL_PRESETS = {
 }
 
 
-def get_training_config(model_name, **overrides):
+OPTIMIZED_MODEL_PRESETS = {
+    "convnext_tiny": dict(batch_size=24, num_workers=0, pin_memory=True, persistent_workers=False, memory_layout="contiguous"),
+    "convnext_small": dict(batch_size=12, num_workers=4, pin_memory=True, persistent_workers=True, memory_layout="contiguous"),
+    "swin_tiny": dict(batch_size=16, num_workers=0, pin_memory=True, persistent_workers=False, memory_layout="channels_last"),
+    "swin_small": dict(batch_size=16, num_workers=0, pin_memory=False, persistent_workers=False, memory_layout="contiguous"),
+}
+
+
+def normalize_legacy_config(data):
+    # Only default newly introduced fields; never conceal other missing fields.
+    return {"optimizer_implementation": "standard", "memory_layout": "contiguous", **data}
+
+
+def get_training_config(model_name, *, profile="legacy", **overrides):
 
     if model_name not in MODEL_PRESETS:
         raise ValueError(f"Unknown model: {model_name}")
 
+    if profile not in ("legacy", "optimized"):
+        raise ValueError("Unknown training profile.")
+    preset = MODEL_PRESETS[model_name] if profile == "legacy" else {
+        **OPTIMIZED_MODEL_PRESETS[model_name], "optimizer_implementation": "fused", "precision": "fp32"
+    }
     settings = {
         "model_name": model_name,
         "experiment_name": f"titan_{model_name}_cifar100",
-        **MODEL_PRESETS[model_name],
+        **preset,
         **overrides,
     }
 
+    if "num_workers" in overrides and "persistent_workers" not in overrides:
+        settings["persistent_workers"] = settings["num_workers"] > 0
     return TrainingConfig(**settings)
 
 

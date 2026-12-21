@@ -1,4 +1,3 @@
-
 import argparse
 import hashlib
 import json
@@ -48,6 +47,7 @@ def parse_arguments():
         default=None,
     )
 
+    parser.add_argument("--profile", choices=("legacy", "optimized"), default=None)
     parser.add_argument("--epochs", type=int)
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--workers", type=int)
@@ -125,6 +125,7 @@ def resolve_config(args):
         if (
             args.config is not None
             or args.model is not None
+            or args.profile is not None
             or overrides
         ):
             raise ValueError(
@@ -155,6 +156,7 @@ def resolve_config(args):
     if args.config is not None:
         if (
             args.model is not None
+            or args.profile is not None
             or overrides
             or args.smoke_test
         ):
@@ -173,7 +175,8 @@ def resolve_config(args):
     )
 
     overrides["device"] = device
-    overrides["pin_memory"] = device.startswith("cuda")
+    if args.profile != "optimized":
+        overrides["pin_memory"] = device.startswith("cuda")
 
     if args.smoke_test:
         defaults = {
@@ -185,6 +188,9 @@ def resolve_config(args):
             "early_stopping_patience": 5,
         }
 
+        if args.profile == "optimized":
+            for key in ("batch_size", "num_workers", "accumulation_steps"):
+                defaults.pop(key)
         overrides = {
             **defaults,
             **overrides,
@@ -203,6 +209,7 @@ def resolve_config(args):
 
     return get_training_config(
         model_name,
+        profile=args.profile or "legacy",
         **overrides,
     )
 

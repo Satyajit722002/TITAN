@@ -1,4 +1,3 @@
-
 import gc
 import json
 import random
@@ -135,6 +134,11 @@ class TrainingPipeline:
         self.model = build_model_from_config(
             self.config
         )
+
+        self.model.to(memory_format=(
+            torch.channels_last if self.config.memory_layout == "channels_last"
+            else torch.contiguous_format
+        ))
 
         self.optimizer, optimizer_summary = build_optimizer(
             self.model,

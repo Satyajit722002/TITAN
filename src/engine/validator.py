@@ -1,4 +1,3 @@
-
 import csv
 import json
 import sys
@@ -63,6 +62,11 @@ class ValidationEngine:
             self.device,
             non_blocking=self.config.pin_memory,
         )
+
+        images = images.contiguous(memory_format=(
+            torch.channels_last if self.config.memory_layout == "channels_last"
+            else torch.contiguous_format
+        ))
 
         targets = batch["label"].to(
             self.device,

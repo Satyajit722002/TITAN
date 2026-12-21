@@ -1,4 +1,3 @@
-
 import math
 
 import torch
@@ -103,9 +102,10 @@ def build_optimizer(model, config):
         eps=1e-8,
         weight_decay=config.weight_decay,
         foreach=False,
-        fused=False,
+        fused=config.optimizer_implementation == "fused",
     )
 
+    summary["implementation"] = config.optimizer_implementation
     return optimizer, summary
 
 

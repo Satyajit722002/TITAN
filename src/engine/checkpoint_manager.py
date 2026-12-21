@@ -1,4 +1,3 @@
-
 import math
 import os
 import random
@@ -400,6 +399,7 @@ class CheckpointManager:
         return payload
 
     def validate_resume_config(self, saved_config):
+        saved_config = {"optimizer_implementation": "standard", "memory_layout": "contiguous", **saved_config}
         current_config = self.config.to_dict()
 
         # Output locations may change when recovering.

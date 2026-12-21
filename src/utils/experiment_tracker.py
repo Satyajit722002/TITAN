@@ -1,4 +1,3 @@
-
 import csv
 import json
 import logging
@@ -209,6 +208,7 @@ class ExperimentTracker:
             self.config_path.read_text(encoding="utf-8")
         )
 
+        saved_config = {"optimizer_implementation": "standard", "memory_layout": "contiguous", **saved_config}
         if saved_config != self.config.to_dict():
             raise ValueError(
                 "Experiment configuration mismatch."
