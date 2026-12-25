@@ -321,6 +321,7 @@ class TrainingPipeline:
         monitor,
         start_epoch,
         stop_after_epoch=None,
+        stop_file=None,
     ):
         callback = (
             monitor.batch_callback
@@ -448,9 +449,16 @@ class TrainingPipeline:
             ):
                 return "interrupted"
 
+            if stop_file is not None and Path(stop_file).exists():
+                tracker.log_event(
+                    "Dynamic graceful stop requested via stop file.",
+                    level="warning",
+                )
+                return "interrupted"
+
         return "completed"
 
-    def run(self, stop_after_epoch=None):
+    def run(self, stop_after_epoch=None, stop_file=None):
         if stop_after_epoch is not None:
             if (
                 type(stop_after_epoch) is not int
@@ -513,6 +521,7 @@ class TrainingPipeline:
                         monitor,
                         start_epoch,
                         stop_after_epoch=stop_after_epoch,
+                        stop_file=stop_file,
                     )
 
             except KeyboardInterrupt:

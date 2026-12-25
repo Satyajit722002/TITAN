@@ -92,6 +92,13 @@ def parse_arguments():
     )
 
     parser.add_argument(
+        "--stop-file",
+        type=Path,
+        default=None,
+        help="Optional cooperative stop-sentinel file checked after each committed epoch.",
+    )
+
+    parser.add_argument(
         "--progress-interval",
         type=int,
         default=20,
@@ -363,7 +370,8 @@ def main():
 
     try:
         result = pipeline.run(
-            stop_after_epoch=args.stop_after_epoch
+            stop_after_epoch=args.stop_after_epoch,
+            stop_file=args.stop_file,
         )
 
         if result["status"] == "interrupted":
