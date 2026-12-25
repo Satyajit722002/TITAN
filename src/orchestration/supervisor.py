@@ -243,6 +243,16 @@ class TrainingSupervisor:
                     log_path=str(log_path),
                     reason=reason,
                 )
+                # Release GPU ownership BEFORE notifying clients of terminal state
+                if locked:
+                    self._gpu_lock.release()
+                    locked = False
+                if use_gpu:
+                    self.gpu_coordinator.resume_accepting()
+                with self._lock:
+                    self._active_proc = None
+                    self._active_job_id = None
+                    self._active_attempt_id = None
                 self._emit(job_id, f"job_{final_state.lower()}", {"exit_code": exit_code, "experiment_id": detected_exp}, attempt_id)
             else:
                 final_state = "INTERRUPTED" if self._stop_flag.is_set() else "FAILED"

@@ -99,6 +99,13 @@ node_modules/
 .next/
 .vite/
 *.tsbuildinfo
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+frontend/.auth/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
 
 # Frontend package manager logs
 npm-debug.log*

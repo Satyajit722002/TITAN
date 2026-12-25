@@ -37,11 +37,27 @@ def list_models(_user: dict = Depends(get_current_user)) -> dict[str, object]:
     return {"models": items}
 
 
+def _sanitize_experiment(row: dict[str, object]) -> dict[str, object]:
+    return {
+        "experiment_id": row.get("experiment_id"),
+        "model_name": row.get("model_name"),
+        "status": row.get("status"),
+        "completed_epochs": row.get("completed_epochs"),
+        "scheduled_epochs": row.get("scheduled_epochs"),
+        "best_epoch": row.get("best_epoch"),
+        "best_accuracy": row.get("best_accuracy"),
+        "best_checkpoint_exists": bool(row.get("best_path")),
+        "latest_checkpoint_exists": bool(row.get("latest_path")),
+        "training_finished": bool(row.get("training_finished")),
+        "inference_ready": bool(row.get("inference_ready")),
+    }
+
+
 @router.get("/models/{name}")
 def get_model(name: str, _user: dict = Depends(get_current_user)) -> dict[str, object]:
     if name not in SUPPORTED_MODELS:
         raise NotFoundError(f"Unknown model architecture: {name}")
-    exps = [r for r in ModelRegistry().list_models() if r.get("model_name") == name]
+    exps = [_sanitize_experiment(r) for r in ModelRegistry().list_models() if r.get("model_name") == name]
     return {"model_name": name, "supported_devices": ["cpu", "cuda:0"], "experiments": exps}
 
 
@@ -59,7 +75,7 @@ def list_experiments(
             continue
         if ready_only and not r.get("inference_ready"):
             continue
-        items.append(r)
+        items.append(_sanitize_experiment(r))
     return {"total": len(items), "experiments": items}
 
 
@@ -68,5 +84,5 @@ def get_experiment(experiment_id: str, _user: dict = Depends(get_current_user)) 
     safe_id = _safe_exp_id(experiment_id)
     for r in ModelRegistry().list_models():
         if r.get("experiment_id") == safe_id:
-            return r
+            return _sanitize_experiment(r)
     raise NotFoundError(f"Experiment not found: {safe_id}")

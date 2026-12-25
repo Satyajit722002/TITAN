@@ -186,7 +186,7 @@ class GPUCoordinator:
         with self._cond:
             blocker = self.external_blocker() if self.external_blocker is not None else None
             return {
-                "busy": self._busy or bool(blocker),
+                "busy": self._busy or self._rejecting_new or bool(blocker),
                 "in_process_busy": self._busy,
                 "waiting": self._waiting,
                 "max_queue_size": self.max_queue_size,
