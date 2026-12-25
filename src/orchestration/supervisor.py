@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -15,6 +16,8 @@ from configs.api_config import PROJECT_ROOT
 from src.api.services.gpu_coordinator import GPUCoordinator
 from src.database.repositories.training_repository import TrainingRepository
 from src.orchestration.gpu_lease import CrossProcessGPULock
+from src.orchestration.os_gpu_lock import OSGPULock
+from src.orchestration.windows_job import ProcessTreeJob
 from src.orchestration.ws_manager import WebSocketManager
 
 logger = logging.getLogger("titan.orchestration.supervisor")
@@ -44,10 +47,12 @@ class TrainingSupervisor:
         self._active_attempt_id: str | None = None
         self._stop_flag = threading.Event()
         self._gpu_lock = CrossProcessGPULock()
+        self._os_gpu_lock = OSGPULock()
 
         ORCH_LOG_DIR.mkdir(parents=True, exist_ok=True)
         self.gpu_coordinator.set_external_blocker(self._external_gpu_blocker)
         self.gpu_coordinator.set_external_lock_factory(self._new_gpu_lock)
+        self.gpu_coordinator.set_os_lock_factory(OSGPULock)
 
     def _new_gpu_lock(self) -> CrossProcessGPULock:
         return CrossProcessGPULock(
@@ -141,13 +146,29 @@ class TrainingSupervisor:
         use_gpu = str(cfg.get("device", "cuda:0")) != "cpu"
         log_path = ORCH_LOG_DIR / f"{job_id}_attempt_{attempt['attempt_number']}.log"
         detected_exp: str | None = job.get("experiment_id") or cfg.get("resume_experiment_id")
+        os_locked = False
         locked = False
+        job_obj = ProcessTreeJob()
 
         try:
             if use_gpu:
                 self.gpu_coordinator.drain_and_block(f"Reserved for training job {job_id}")
                 if self.model_cache is not None:
                     self.model_cache.clear()
+                os_locked = self._os_gpu_lock.try_acquire(
+                    owner_kind="training",
+                    owner_id=job_id,
+                    worker_id=self.worker_id,
+                )
+                if not os_locked:
+                    self.repo.transition_job(
+                        job_id,
+                        "FAILED",
+                        attempt_id=attempt_id,
+                        reason="os_gpu_lock_unavailable",
+                        error_message="OS-level GPU lock is held by another process.",
+                    )
+                    return
                 locked = self._gpu_lock.try_acquire(
                     owner_kind="training",
                     owner_id=job_id,
@@ -168,15 +189,39 @@ class TrainingSupervisor:
             if stop_file.exists():
                 stop_file.unlink(missing_ok=True)
             with log_path.open("w", encoding="utf-8", errors="replace") as log_f:
+                child_env = dict(os.environ)
+                if os_locked and self._os_gpu_lock.lease_secret:
+                    child_env["TITAN_SUPERVISOR_LOCK"] = "1"
+                    child_env["TITAN_SUPERVISOR_TOKEN"] = self._os_gpu_lock.lease_secret
+                else:
+                    child_env.pop("TITAN_SUPERVISOR_LOCK", None)
+                    child_env.pop("TITAN_SUPERVISOR_TOKEN", None)
                 proc = subprocess.Popen(
                     cmd,
                     cwd=str(PROJECT_ROOT),
+                    env=child_env,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
                     shell=False,
                     bufsize=1,
                 )
+                # Bind child tree to kill-on-close Job Object BEFORE letting CUDA proceed.
+                # Fail closed on Windows if assignment fails.
+                if os.name == "nt" and not job_obj.assign(proc.pid):
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    self.repo.transition_job(
+                        job_id,
+                        "FAILED",
+                        attempt_id=attempt_id,
+                        reason="job_object_assign_failed",
+                        error_message="Failed to bind training subprocess to Windows Job Object.",
+                    )
+                    return
                 with self._lock:
                     self._active_proc = proc
                 self.repo.transition_job(
@@ -243,10 +288,14 @@ class TrainingSupervisor:
                     log_path=str(log_path),
                     reason=reason,
                 )
-                # Release GPU ownership BEFORE notifying clients of terminal state
+                # Release process-tree Job, PG advisory lock, and OS lock BEFORE emitting terminal event
+                job_obj.close()
                 if locked:
                     self._gpu_lock.release()
                     locked = False
+                if os_locked:
+                    self._os_gpu_lock.release()
+                    os_locked = False
                 if use_gpu:
                     self.gpu_coordinator.resume_accepting()
                 with self._lock:
@@ -280,8 +329,11 @@ class TrainingSupervisor:
             except Exception:
                 pass
         finally:
+            job_obj.close()
             if locked:
                 self._gpu_lock.release()
+            if os_locked:
+                self._os_gpu_lock.release()
             try:
                 self._stop_file_path(job_id).unlink(missing_ok=True)
             except Exception:
@@ -320,3 +372,4 @@ class TrainingSupervisor:
             except subprocess.TimeoutExpired:
                 proc.kill()
         self._gpu_lock.release()
+        self._os_gpu_lock.release()

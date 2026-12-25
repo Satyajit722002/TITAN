@@ -36,6 +36,7 @@ class GPUCoordinator:
         min_free_vram_mib: float = 512.0,
         external_blocker: Callable[[], str | None] | None = None,
         external_lock_factory: Callable[[], object] | None = None,
+        os_lock_factory: Callable[[], object] | None = None,
     ) -> None:
         self.max_queue_size = max_queue_size
         self.acquire_timeout_seconds = acquire_timeout_seconds
@@ -43,6 +44,7 @@ class GPUCoordinator:
         self.min_free_vram_mib = min_free_vram_mib
         self.external_blocker = external_blocker
         self.external_lock_factory = external_lock_factory
+        self.os_lock_factory = os_lock_factory
 
         self._cond = threading.Condition(threading.Lock())
         self._busy = False
@@ -58,6 +60,10 @@ class GPUCoordinator:
     def set_external_lock_factory(self, factory: Callable[[], object] | None) -> None:
         with self._cond:
             self.external_lock_factory = factory
+
+    def set_os_lock_factory(self, factory: Callable[[], object] | None) -> None:
+        with self._cond:
+            self.os_lock_factory = factory
 
     def drain_and_block(self, reason: str) -> None:
         """Stop accepting new GPU work and wait until active in-process work finishes."""
@@ -151,8 +157,26 @@ class GPUCoordinator:
             finally:
                 self._waiting -= 1
 
+        os_lock = None
         ext_lock = None
         try:
+            # Strict lock ordering: (1) in-process slot -> (2) OS-kernel lock -> (3) PG advisory lock
+            if check_safety and self.os_lock_factory is not None:
+                os_lock = self.os_lock_factory()
+                try:
+                    os_acquired = os_lock.try_acquire(
+                        owner_kind=owner_kind,
+                        owner_id=owner_id,
+                        worker_id="api",
+                    )
+                except Exception as exc:
+                    raise GPUBusyError(
+                        f"OS-level GPU lock unavailable (fail-closed): {type(exc).__name__}"
+                    ) from exc
+                if not os_acquired:
+                    os_lock = None
+                    raise GPUBusyError("GPU is currently locked by another process (OS lock).")
+
             if check_safety and self.external_lock_factory is not None:
                 ext_lock = self.external_lock_factory()
                 try:
@@ -175,6 +199,11 @@ class GPUCoordinator:
             if ext_lock is not None:
                 try:
                     ext_lock.release()
+                except Exception:
+                    pass
+            if os_lock is not None:
+                try:
+                    os_lock.release()
                 except Exception:
                     pass
             with self._cond:

@@ -368,11 +368,42 @@ def main():
         progress_interval=args.progress_interval,
     )
 
+    import os
+    from contextlib import nullcontext
+
+    os_lock_held_probe = None
+    os_lock_ctx = nullcontext()
+    if config.device != "cpu":
+        if str(PROJECT_ROOT) not in sys.path:
+            sys.path.insert(0, str(PROJECT_ROOT))
+        from src.orchestration.os_gpu_lock import OSGPULock
+
+        if os.environ.get("TITAN_SUPERVISOR_LOCK") == "1":
+            # Cryptographically verify caller actually belongs to the lock-holding supervisor.
+            sup_token = os.environ.get("TITAN_SUPERVISOR_TOKEN")
+            probe = OSGPULock()
+            if probe.try_acquire(owner_kind="cli_verify", owner_id=config.model_name, worker_id="cli"):
+                probe.release()
+                raise RuntimeError(
+                    "TITAN_SUPERVISOR_LOCK=1 set but no supervisor holds OSGPULock (rejected)."
+                )
+            if not probe.verify_supervisor_token(sup_token):
+                raise RuntimeError(
+                    "Invalid or missing TITAN_SUPERVISOR_TOKEN for occupied OSGPULock (rejected)."
+                )
+        else:
+            os_lock_ctx = OSGPULock().acquire_or_raise(
+                owner_kind="cli_training",
+                owner_id=args.resume or config.model_name,
+                worker_id="cli",
+            )
+
     try:
-        result = pipeline.run(
-            stop_after_epoch=args.stop_after_epoch,
-            stop_file=args.stop_file,
-        )
+        with os_lock_ctx:
+            result = pipeline.run(
+                stop_after_epoch=args.stop_after_epoch,
+                stop_file=args.stop_file,
+            )
 
         if result["status"] == "interrupted":
             command = (
@@ -395,6 +426,8 @@ def main():
 
     finally:
         pipeline.release()
+        if os_lock_held_probe is not None:
+            os_lock_held_probe.release()
 
 
 if __name__ == "__main__":
