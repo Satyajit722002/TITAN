@@ -1,5 +1,9 @@
 
-# Python virtual environment
+# ==================================================
+# TITAN — Project Git Ignore Configuration
+# ==================================================
+
+# Python virtual environments
 .venv/
 venv/
 env/
@@ -21,15 +25,32 @@ checkpoints/
 *.safetensors
 *.ckpt
 
-# Training, analytics and profiling outputs
+# Training, inference, analytics and profiling outputs
 logs/
 runs/
 outputs/
 
-# Environment secrets
+# Environment variables and credentials
 .env
 .env.*
 !.env.example
+
+# PostgreSQL and local database artifacts
+*.dump
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-wal
+*.db-shm
+
+# SQLTools temporary sessions
+*.session.sql
+
+# Development and database backups
+backups/
+*.bak
 
 # Jupyter Notebook cache
 .ipynb_checkpoints/
@@ -40,11 +61,11 @@ outputs/
 .coverage.*
 htmlcov/
 
-# Code analysis cache
+# Code analysis and formatting cache
 .mypy_cache/
 .ruff_cache/
 
-# Python build artifacts
+# Python build and packaging artifacts
 build/
 dist/
 *.egg-info/
@@ -53,6 +74,8 @@ dist/
 *.tmp
 *.temp
 *.log
+*.swp
+*.swo
 
 # Operating system files
 .DS_Store
@@ -61,13 +84,24 @@ Desktop.ini
 
 # Local IDE configuration
 .vscode/
+.idea/
 
-# Development backups
-backups/
-
-# Temporary verification reports
-phase_11_pilot_verification.txt
+# Temporary verification and inspection reports
+phase_*_pilot_verification.txt
+phase_*_source_inspection.txt
 training_integration_source.txt
 
 # Temporary visualization
 convnext_tiny_visualizer.html
+
+# Frontend dependencies and build artifacts
+node_modules/
+.next/
+.vite/
+*.tsbuildinfo
+
+# Frontend package manager logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
